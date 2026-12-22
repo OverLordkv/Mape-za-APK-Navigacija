@@ -1,0 +1,37 @@
+name: Karta Srbije
+on:
+  push:
+    paths: ['.github/workflows/karta.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  karta:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: pmtiles alat
+        run: |
+          gh release download -R protomaps/go-pmtiles -p '*Linux_x86_64.tar.gz' -O pmtiles.tar.gz
+          tar -xzf pmtiles.tar.gz pmtiles
+      - name: Iseci Srbiju
+        run: |
+          set -e
+          for i in $(seq 0 10); do
+            d=$(date -u -d "$i days ago" +%Y%m%d)
+            url="https://build.protomaps.com/$d.pmtiles"
+            if curl -sfI "$url" >/dev/null; then break; fi
+            url=""
+          done
+          test -n "$url"
+          ./pmtiles extract "$url" srbija.pmtiles --bbox=18.81,41.85,23.01,46.19 --maxzoom=15
+          ./pmtiles verify srbija.pmtiles
+          ./pmtiles show srbija.pmtiles
+          test "$(stat -c %s srbija.pmtiles)" -lt 2000000000
+          ls -lh srbija.pmtiles
+      - name: Objavi u release
+        run: |
+          gh release view karta-srbije -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create karta-srbije -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Karta Srbije" --notes "OpenStreetMap podaci (ODbL), Protomaps."
+          gh release upload karta-srbije srbija.pmtiles -R "$GITHUB_REPOSITORY" --clobber
