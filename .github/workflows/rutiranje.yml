@@ -1,0 +1,35 @@
+name: Rutiranje Srbije
+on:
+  push:
+    paths: ['.github/workflows/rutiranje.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  plocice:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: OSM podaci
+        run: curl -sSfL -o serbia.osm.pbf https://download.geofabrik.de/europe/serbia-latest.osm.pbf
+      - name: Valhalla pločice (ista verzija kao u aplikaciji)
+        run: |
+          docker run --rm -v "$PWD:/data" -w /data ghcr.io/valhalla/valhalla:3.9.2 bash -c '
+            set -e
+            valhalla_build_config --mjolnir-tile-dir /data/tiles --mjolnir-tile-extract /data/srbija-rute.tar \
+              --mjolnir-admin /data/admins.sqlite --mjolnir-timezone /data/tz.sqlite > valhalla.json
+            valhalla_build_admins -c valhalla.json serbia.osm.pbf
+            valhalla_build_tiles -c valhalla.json serbia.osm.pbf
+            valhalla_build_extract -c valhalla.json
+            echo "{\"locations\":[{\"lat\":44.8125,\"lon\":20.4612},{\"lat\":45.2551,\"lon\":19.8451}],\"costing\":\"motorcycle\"}" > q.json
+            valhalla_service valhalla.json route "$(cat q.json)" > odgovor.json
+          '
+          head -c 600 odgovor.json; echo
+          grep -q '"maneuvers"' odgovor.json
+          ls -lh srbija-rute.tar
+      - name: Objavi
+        run: |
+          gh release view rute-srbije -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create rute-srbije -R "$GITHUB_REPOSITORY" --title "Rute Srbije" --notes "Valhalla pločice, OpenStreetMap (ODbL)."
+          gh release upload rute-srbije srbija-rute.tar -R "$GITHUB_REPOSITORY" --clobber
