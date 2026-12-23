@@ -1,7 +1,7 @@
 """OSM izvod -> SQLite baza za pretragu adresa, ulica, mesta i POI.
 Upotreba: python3 pretraga.py srbija.osm.pbf pretraga.db
 """
-import math, sqlite3, sys
+import math, os, sqlite3, sys
 import osmium
 
 CYRILLIC = "абвгдђежзијклљмнњопрстћуфхцчџш"
@@ -44,6 +44,7 @@ POI = [
     ("sight", "Znamenitost", "tourism", {"viewpoint", "attraction", "museum"}),
     ("sight", "Znamenitost", "historic", {"monastery", "monument", "castle", "fort", "ruins"}),
     ("police", "Policija", "amenity", {"police"}),
+    ("camera", "Kamera", "highway", {"speed_camera"}),
 ]
 ADDRESS, STREET, TOWN, PLACE_POI = 0, 1, 2, 3
 CELL = 0.1
@@ -114,7 +115,11 @@ class Nearest:
 
 def build(source, target):
     data = Collect()
-    data.apply_file(source, locations=True)
+    # Indeks tačaka na disku: velike zemlje ne staju u memoriju.
+    index = target + ".nodes"
+    data.apply_file(source, locations=True, idx="sparse_file_array," + index)
+    if os.path.exists(index):
+        os.remove(index)
     near = Nearest(data.towns)
     db = sqlite3.connect(target)
     db.executescript("""
@@ -122,25 +127,26 @@ def build(source, target):
         CREATE TABLE places(id INTEGER PRIMARY KEY, kind INTEGER, cat TEXT, name TEXT, detail TEXT,
                             lat REAL, lon REAL, search TEXT);
     """)
-    rows = []
-
     def row(kind, category, name, detail, lat, lon):
-        rows.append((kind, category, name, detail, round(lat, 6), round(lon, 6),
-                     search_key(f"{name} {detail}")))
+        return (kind, category, name, detail, round(lat, 6), round(lon, 6), search_key(f"{name} {detail}"))
 
-    for street, number, city, lat, lon in data.addresses:
-        row(ADDRESS, None, f"{street} {number}", latin(city) if city else near(lat, lon), lat, lon)
-    seen = set()
-    for name, lat, lon in data.streets:
-        town = near(lat, lon)
-        if (name, town) not in seen:
-            seen.add((name, town))
-            row(STREET, None, name, town, lat, lon)
-    for name, kind, lat, lon in data.towns:
-        row(TOWN, None, name, "", lat, lon)
-    for category, name, lat, lon in data.pois:
-        row(PLACE_POI, category, name, near(lat, lon), lat, lon)
-    db.executemany("INSERT INTO places(kind,cat,name,detail,lat,lon,search) VALUES(?,?,?,?,?,?,?)", rows)
+    def rows():
+        # Spiskovi se prazne usput, da velike zemlje stanu u memoriju.
+        while data.addresses:
+            street, number, city, lat, lon = data.addresses.pop()
+            yield row(ADDRESS, None, f"{street} {number}", latin(city) if city else near(lat, lon), lat, lon)
+        seen = set()
+        for name, lat, lon in data.streets:
+            town = near(lat, lon)
+            if (name, town) not in seen:
+                seen.add((name, town))
+                yield row(STREET, None, name, town, lat, lon)
+        for name, kind, lat, lon in data.towns:
+            yield row(TOWN, None, name, "", lat, lon)
+        for category, name, lat, lon in data.pois:
+            yield row(PLACE_POI, category, name, near(lat, lon), lat, lon)
+
+    db.executemany("INSERT INTO places(kind,cat,name,detail,lat,lon,search) VALUES(?,?,?,?,?,?,?)", rows())
     db.executescript("""
         CREATE INDEX places_cat ON places(cat, lat) WHERE cat IS NOT NULL;
         CREATE VIRTUAL TABLE fts USING fts4(content="places", search);

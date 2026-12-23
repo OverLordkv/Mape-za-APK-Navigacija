@@ -1,0 +1,74 @@
+name: Zemlje
+on:
+  push:
+    paths: ['.github/workflows/zemlje.yml']
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Samo ove zemlje (npr. srbija hrvatska); prazno za sve"
+        required: false
+permissions:
+  contents: write
+jobs:
+  spisak:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test skripti
+        run: cd scripts && pip install --break-system-packages osmium && python3 test_zemlje.py && python3 test_pretraga.py
+      - id: m
+        env:
+          ONLY: ${{ inputs.only }}
+        run: echo "matrix=$(python3 scripts/zemlje.py matrix "$ONLY")" >> "$GITHUB_OUTPUT"
+  zemlja:
+    needs: spisak
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJSON(needs.spisak.outputs.matrix) }}
+    name: ${{ matrix.id }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Oslobodi prostor i dodaj swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 12G /veliki-swap && sudo chmod 600 /veliki-swap && sudo mkswap /veliki-swap && sudo swapon /veliki-swap
+          df -h /
+      - name: Alati
+        run: |
+          pip install --break-system-packages osmium
+          sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+          gh release download -R protomaps/go-pmtiles -p '*Linux_x86_64.tar.gz' -O pmtiles.tar.gz
+          tar -xzf pmtiles.tar.gz pmtiles
+      - name: Napravi i objavi
+        env:
+          ID: ${{ matrix.id }}
+          NAME: ${{ matrix.name }}
+          SOURCES: ${{ matrix.paths }}
+        run: scripts/zemlja.sh "$ID" "$NAME" "$SOURCES"
+  katalog:
+    needs: zemlja
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Napravi katalog od svega objavljenog
+        run: |
+          mkdir info
+          for id in $(python3 scripts/zemlje.py matrix | jq -r '.[].id'); do
+            gh release download "zemlja-$id" -R "$GITHUB_REPOSITORY" -p "$id.json" -D info 2>/dev/null || true
+          done
+          ls info
+          python3 scripts/zemlje.py catalog "https://github.com/$GITHUB_REPOSITORY/releases/download/" info/*.json > katalog.json
+          gh release view katalog -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create katalog -R "$GITHUB_REPOSITORY" --title "Katalog" --notes "Spisak zemalja za aplikaciju."
+          gh release upload katalog katalog.json -R "$GITHUB_REPOSITORY" --clobber

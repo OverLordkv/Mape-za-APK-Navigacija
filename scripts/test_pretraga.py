@@ -17,7 +17,20 @@ EXTRA = """<?xml version="1.0"?><osm version="0.6">
 </osm>"""
 
 
+CAMERA = """<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="44.1" lon="20.1"><tag k="highway" v="speed_camera"/></node>
+</osm>"""
+
+
 class Test(unittest.TestCase):
+    def test_keeps_speed_cameras(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = os.path.join(folder, "a.osm"), os.path.join(folder, "a.db")
+            open(source, "w").write(CAMERA)
+            pretraga.build(source, target)
+            found = sqlite3.connect(target).execute("SELECT cat, name FROM places").fetchall()
+            self.assertEqual([("camera", "Kamera")], found)
+
     def test_camps_and_springs_are_separate_categories(self):
         with tempfile.TemporaryDirectory() as folder:
             source, target = os.path.join(folder, "a.osm"), os.path.join(folder, "a.db")
