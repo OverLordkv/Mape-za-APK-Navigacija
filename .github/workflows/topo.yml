@@ -1,0 +1,72 @@
+name: Topo
+on:
+  push:
+    paths: ['.github/workflows/topo.yml', 'scripts/topo.sh', 'scripts/topo.py']
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Samo ove zemlje (npr. srbija hrvatska); prazno za sve"
+        required: false
+permissions:
+  contents: write
+jobs:
+  spisak:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test skripti
+        run: pip install --break-system-packages shapely pmtiles && cd scripts && python3 test_topo.py
+      - id: m
+        env:
+          # Posle izmene skripti proba se na maloj zemlji; sve se pokreće ručno.
+          ONLY: ${{ github.event_name == 'push' && 'crna-gora' || inputs.only }}
+        run: echo "matrix=$(python3 scripts/zemlje.py matrix "$ONLY")" >> "$GITHUB_OUTPUT"
+  topo:
+    needs: spisak
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include: ${{ fromJSON(needs.spisak.outputs.matrix) }}
+    name: ${{ matrix.id }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Oslobodi prostor i dodaj swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 12G /veliki-swap && sudo chmod 600 /veliki-swap && sudo mkswap /veliki-swap && sudo swapon /veliki-swap
+      - name: Alati
+        run: |
+          pip install --break-system-packages shapely pmtiles
+          sudo apt-get update -q && sudo apt-get install -y -q gdal-bin tippecanoe
+      - name: Napravi i objavi
+        env:
+          ID: ${{ matrix.id }}
+          NAME: ${{ matrix.name }}
+          SOURCES: ${{ matrix.paths }}
+        run: scripts/topo.sh "$ID" "$NAME" "$SOURCES"
+  katalog:
+    needs: topo
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Napravi katalog visina
+        run: |
+          pip install --break-system-packages shapely
+          mkdir info
+          for id in $(python3 scripts/zemlje.py matrix | jq -r '.[].id'); do
+            gh release download "topo-$id" -R "$GITHUB_REPOSITORY" -p "$id.json" -D info 2>/dev/null || true
+          done
+          python3 scripts/topo.py catalog "https://github.com/$GITHUB_REPOSITORY/releases/download/" info/*.json > topo.json
+          gh release view katalog -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create katalog -R "$GITHUB_REPOSITORY" --title "Katalog" --notes "Spisak zemalja za aplikaciju."
+          gh release upload katalog topo.json -R "$GITHUB_REPOSITORY" --clobber
