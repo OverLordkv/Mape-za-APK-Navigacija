@@ -10,7 +10,22 @@ OSM = """<?xml version="1.0"?><osm version="0.6">
 </osm>"""
 
 
+EXTRA = """<?xml version="1.0"?><osm version="0.6">
+<node id="1" lat="44.1" lon="20.1"><tag k="tourism" v="camp_site"/></node>
+<node id="2" lat="44.2" lon="20.2"><tag k="natural" v="spring"/><tag k="name" v="Studenac"/></node>
+<node id="3" lat="44.3" lon="20.3"><tag k="natural" v="spring"/><tag k="drinking_water" v="no"/></node>
+</osm>"""
+
+
 class Test(unittest.TestCase):
+    def test_camps_and_springs_are_separate_categories(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = os.path.join(folder, "a.osm"), os.path.join(folder, "a.db")
+            open(source, "w").write(EXTRA)
+            pretraga.build(source, target)
+            found = sqlite3.connect(target).execute("SELECT cat, name FROM places ORDER BY lat").fetchall()
+            self.assertEqual([("camp", "Kamp"), ("water", "Studenac")], found)
+
     def test_builds_searchable_database(self):
         with tempfile.TemporaryDirectory() as folder:
             source, target = os.path.join(folder, "a.osm"), os.path.join(folder, "a.db")

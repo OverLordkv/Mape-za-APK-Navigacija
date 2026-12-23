@@ -33,12 +33,14 @@ POI = [
     ("service", "Servis", "shop", {"car_repair", "tyres"}),
     ("food", "Restoran", "amenity", {"restaurant", "fast_food"}),
     ("cafe", "Kafić", "amenity", {"cafe"}),
-    ("sleep", "Smeštaj", "tourism", {"hotel", "motel", "guest_house", "hostel", "camp_site"}),
+    ("sleep", "Smeštaj", "tourism", {"hotel", "motel", "guest_house", "hostel"}),
+    ("camp", "Kamp", "tourism", {"camp_site", "caravan_site"}),
     ("shop", "Prodavnica", "shop", {"supermarket", "convenience"}),
     ("money", "Bankomat", "amenity", {"bank", "atm"}),
     ("health", "Apoteka / bolnica", "amenity", {"pharmacy", "hospital", "clinic"}),
     ("parking", "Parking", "amenity", {"parking", "motorcycle_parking"}),
     ("water", "Voda za piće", "amenity", {"drinking_water"}),
+    ("water", "Izvor", "natural", {"spring"}),
     ("sight", "Znamenitost", "tourism", {"viewpoint", "attraction", "museum"}),
     ("sight", "Znamenitost", "historic", {"monastery", "monument", "castle", "fort", "ruins"}),
     ("police", "Policija", "amenity", {"police"}),
@@ -65,6 +67,8 @@ class Collect(osmium.SimpleHandler):
             self.addresses.append((latin(street), latin(number), tags.get("addr:city"), lat, lon))
         for category, fallback, key, values in POI:
             if tags.get(key) in values:
+                if key == "natural" and tags.get("drinking_water") == "no":
+                    return
                 if category == "parking" and tags.get("access") in ("private", "no"):
                     return
                 title = name or tags.get("brand") or tags.get("operator") or fallback
