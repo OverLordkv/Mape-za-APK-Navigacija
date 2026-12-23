@@ -23,6 +23,16 @@ jobs:
           # Posle izmene skripti proba se na maloj zemlji; sve se pokreće ručno.
           ONLY: ${{ github.event_name == 'push' && 'crna-gora' || inputs.only }}
         run: echo "matrix=$(python3 scripts/zemlje.py matrix "$ONLY")" >> "$GITHUB_OUTPUT"
+      - name: Obrisi zemalja
+        env:
+          MATRIX: ${{ steps.m.outputs.matrix }}
+        run: |
+          mkdir obrisi
+          for p in $(echo "$MATRIX" | jq -r '.[].paths' | tr ' ' '\n' | sort -u); do
+            curl -sSfL --retry 8 --retry-all-errors --retry-delay 45 -o "obrisi/$p.poly" "https://download.geofabrik.de/europe/$p.poly"
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: obrisi, path: obrisi, overwrite: true }
   topo:
     needs: spisak
     runs-on: ubuntu-latest
@@ -37,6 +47,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: obrisi, path: obrisi }
       - name: Oslobodi prostor i dodaj swap
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL

@@ -5,10 +5,15 @@ set -euo pipefail
 id="$1"; name="$2"; paths="$3"
 root="$(pwd)"; mkdir -p rad out; cd rad
 
+tag="topo-$id"
+# Već napravljena zemlja se preskače, pa ponovno pokretanje radi samo ono što je ostalo.
+if gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "$id.json" -O - >/dev/null 2>&1; then
+  echo "$name je već napravljena"; exit 0
+fi
+# Obrise skida jednom prvi posao, jer izvor zna da odbije deo mašina.
 polys=()
 for p in $paths; do
-  curl -sSfL --retry 8 --retry-all-errors --retry-delay 45 -o "$p.poly" "https://download.geofabrik.de/europe/$p.poly"
-  polys+=("$p.poly")
+  polys+=("$root/obrisi/$p.poly")
 done
 python3 "$root/scripts/topo.py" region obris.geojson "${polys[@]}"
 
@@ -48,7 +53,6 @@ for kind in contours relief; do
 done
 echo "$info" > "$root/out/$id.json"
 echo "$info"
-tag="topo-$id"
 gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
   gh release create "$tag" -R "$GITHUB_REPOSITORY" --title "$name - visine" --notes "Visine: Mapzen Terrain Tiles (SRTM, EU-DEM i drugi)."
 gh release upload "$tag" "$root"/out/* -R "$GITHUB_REPOSITORY" --clobber
