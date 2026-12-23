@@ -1,0 +1,30 @@
+name: Pretraga Srbije
+on:
+  push:
+    paths: ['.github/workflows/pretraga.yml', 'scripts/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  baza:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --break-system-packages osmium
+      - name: Test skripte
+        run: cd scripts && python3 test_pretraga.py
+      - name: OSM podaci
+        run: curl -sSfL -o serbia.osm.pbf https://download.geofabrik.de/europe/serbia-latest.osm.pbf
+      - name: Napravi bazu
+        run: |
+          python3 scripts/pretraga.py serbia.osm.pbf pretraga.db
+          gzip -9 -k pretraga.db
+          ls -l pretraga.db pretraga.db.gz
+          sqlite3 pretraga.db "select name, detail from places join fts on places.id=fts.rowid where fts match 'knez* milos* 12*' limit 5"
+      - name: Objavi
+        run: |
+          gh release view pretraga-srbije -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create pretraga-srbije -R "$GITHUB_REPOSITORY" --title "Pretraga Srbije" --notes "Adrese i mesta, OpenStreetMap (ODbL)."
+          gh release upload pretraga-srbije pretraga.db.gz -R "$GITHUB_REPOSITORY" --clobber
