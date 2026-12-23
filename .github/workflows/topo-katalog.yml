@@ -1,0 +1,26 @@
+name: Topo katalog
+# Osvežava spisak visinskih podataka od onoga što je do sada objavljeno.
+on:
+  push:
+    paths: ['.github/workflows/topo-katalog.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  katalog:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Napravi katalog visina
+        run: |
+          pip install --break-system-packages shapely
+          mkdir info
+          for id in $(python3 scripts/zemlje.py matrix | jq -r '.[].id'); do
+            gh release download "topo-$id" -R "$GITHUB_REPOSITORY" -p "$id.json" -D info 2>/dev/null || true
+          done
+          shopt -s nullglob
+          python3 scripts/topo.py catalog "https://github.com/$GITHUB_REPOSITORY/releases/download/" info/*.json > topo.json
+          jq -r '.countries[].id' topo.json
+          gh release upload katalog topo.json -R "$GITHUB_REPOSITORY" --clobber
