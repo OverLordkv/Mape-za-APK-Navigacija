@@ -22,8 +22,9 @@ contours() {
     if [ "$code" != 200 ]; then rm -f "$file.gz"; echo "nema $cell ($code)" >&2; continue; fi
     gunzip -f "$file.gz"
     # Pola rezolucije (oko 60 m): glađe linije i mnogo manji fajl.
-    gdal_translate -q -outsize 50% 50% -r average "$file" polje.tif
-    gdal_contour -q -a ele -i 20 -f GeoJSONSeq polje.tif polje.geojsonl
+    # Alati umeju da pišu na standardni izlaz, a on ovde ide u tippecanoe.
+    gdal_translate -q -outsize 50% 50% -r average "$file" polje.tif >&2
+    gdal_contour -q -a ele -i 20 -f GeoJSONSeq polje.tif polje.geojsonl >&2
     python3 "$root/scripts/topo.py" contours < polje.geojsonl
     rm -f "$file" polje.tif polje.geojsonl
   done

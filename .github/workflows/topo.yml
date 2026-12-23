@@ -66,6 +66,7 @@ jobs:
           for id in $(python3 scripts/zemlje.py matrix | jq -r '.[].id'); do
             gh release download "topo-$id" -R "$GITHUB_REPOSITORY" -p "$id.json" -D info 2>/dev/null || true
           done
+          shopt -s nullglob
           python3 scripts/topo.py catalog "https://github.com/$GITHUB_REPOSITORY/releases/download/" info/*.json > topo.json
           gh release view katalog -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create katalog -R "$GITHUB_REPOSITORY" --title "Katalog" --notes "Spisak zemalja za aplikaciju."
