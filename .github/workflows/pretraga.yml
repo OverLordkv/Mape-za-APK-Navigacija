@@ -16,7 +16,7 @@ jobs:
       - name: Test skripte
         run: cd scripts && python3 test_pretraga.py
       - name: OSM podaci
-        run: curl -sSfL -o serbia.osm.pbf https://download.geofabrik.de/europe/serbia-latest.osm.pbf
+        run: curl -sSfL --retry 8 --retry-all-errors --retry-delay 45 -o serbia.osm.pbf https://download.geofabrik.de/europe/serbia-latest.osm.pbf
       - name: Napravi bazu
         run: |
           python3 scripts/pretraga.py serbia.osm.pbf pretraga.db
