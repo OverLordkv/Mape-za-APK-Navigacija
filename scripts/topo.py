@@ -87,7 +87,7 @@ def write_relief(path, tiles, region):
             "center_zoom": min(zooms),
             "center_lon_e7": int((west + east) / 2 * 1e7), "center_lat_e7": int((south + north) / 2 * 1e7),
         }
-        writer.finalize(header, {"attribution": "Mapzen Terrain Tiles (SRTM, EU-DEM i drugi)"})
+        writer.finalize(header, {"attribution": "Mapzen Terrain Tiles (SRTM, EU-DEM i drugi)", "encoding": "terrarium"})
 
 
 def _fetch(key):
