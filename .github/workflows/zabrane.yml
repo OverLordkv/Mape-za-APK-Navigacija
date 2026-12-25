@@ -1,0 +1,67 @@
+name: Zabrane
+# Mali fajl po zemlji: zabrane za motocikle, sezonski zatvoreni putevi, putevi u izgradnji.
+on:
+  push:
+    paths: ['.github/workflows/zabrane.yml', 'scripts/zabrane.py']
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Samo ove zemlje (npr. srbija hrvatska); prazno za sve"
+        required: false
+permissions:
+  contents: write
+jobs:
+  spisak:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: pip install --break-system-packages osmium && cd scripts && python3 test_zabrane.py
+      - name: Izdanje
+        run: |
+          gh release view zabrane -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create zabrane -R "$GITHUB_REPOSITORY" --title "Zabrane za motocikle" --notes "Zabrane i zatvoreni putevi, OpenStreetMap (ODbL)."
+      - id: m
+        env:
+          ONLY: ${{ inputs.only }}
+        run: echo "matrix=$(python3 scripts/zemlje.py matrix "$ONLY")" >> "$GITHUB_OUTPUT"
+  zemlja:
+    needs: spisak
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJSON(needs.spisak.outputs.matrix) }}
+    name: ${{ matrix.id }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ID: ${{ matrix.id }}
+      SOURCES: ${{ matrix.paths }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Alati
+        run: |
+          pip install --break-system-packages osmium
+          sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+      - name: Napravi i objavi
+        run: |
+          set -e
+          small=()
+          for p in $SOURCES; do
+            curl -sSfL --retry 8 --retry-all-errors --retry-delay 45 -o puno.osm.pbf "https://download.geofabrik.de/europe/$p-latest.osm.pbf"
+            # Prvo samo putevi s nekom od ovih oznaka; tako i Nemačka staje u memoriju.
+            osmium tags-filter puno.osm.pbf w/motorcycle w/motor_vehicle w/vehicle w/access w/seasonal w/highway=construction \
+              w/motorcycle:conditional w/motor_vehicle:conditional w/vehicle:conditional w/access:conditional -o "$p.osm.pbf"
+            rm puno.osm.pbf
+            small+=("$p.osm.pbf")
+          done
+          python3 scripts/zabrane.py "$ID.db" "${small[@]}"
+          gzip -9 "$ID.db"
+          ls -l "$ID.db.gz"
+          gh release upload zabrane "$ID.db.gz" -R "$GITHUB_REPOSITORY" --clobber
