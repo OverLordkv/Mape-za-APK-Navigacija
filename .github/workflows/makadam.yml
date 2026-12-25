@@ -1,0 +1,78 @@
+name: Makadam
+# Sloj karte po zemlji: neasfaltirani putevi sa ocenom težine, za bojenje na karti.
+on:
+  push:
+    paths: ['.github/workflows/makadam.yml', 'scripts/makadam.py']
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Samo ove zemlje (npr. srbija hrvatska); prazno za sve"
+        required: false
+permissions:
+  contents: write
+jobs:
+  spisak:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: pip install --break-system-packages osmium && cd scripts && python3 test_makadam.py
+      - name: Izdanje
+        run: |
+          gh release view makadam -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create makadam -R "$GITHUB_REPOSITORY" --title "Makadam po težini" --notes "Neasfaltirani putevi sa ocenom težine, OpenStreetMap (ODbL)."
+      - id: m
+        env:
+          ONLY: ${{ inputs.only }}
+        run: echo "matrix=$(python3 scripts/zemlje.py matrix "$ONLY")" >> "$GITHUB_OUTPUT"
+  zemlja:
+    needs: spisak
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJSON(needs.spisak.outputs.matrix) }}
+    name: ${{ matrix.id }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ID: ${{ matrix.id }}
+      SOURCES: ${{ matrix.paths }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Alati
+        run: |
+          pip install --break-system-packages osmium
+          sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+          sudo apt-get install -y -q tippecanoe || true
+          if ! tippecanoe --version 2>&1 | grep -qE 'v2\.([2-9][0-9])'; then
+            sudo apt-get install -y -q libsqlite3-dev zlib1g-dev
+            git clone -q --depth 1 https://github.com/felt/tippecanoe /tmp/t && make -s -C /tmp/t -j4 && sudo make -s -C /tmp/t install
+          fi
+          tippecanoe --version
+      - name: Napravi i objavi
+        run: |
+          set -e
+          small=()
+          for p in $SOURCES; do
+            curl -sSfL --retry 8 --retry-all-errors --retry-delay 45 -o puno.osm.pbf "https://download.geofabrik.de/europe/$p-latest.osm.pbf"
+            osmium tags-filter puno.osm.pbf w/highway=track w/tracktype w/smoothness w/surface \
+              -o "$(echo $p | tr / _).1.osm.pbf"
+            rm puno.osm.pbf
+            # Bez zgrada i trotoara: samo putevi za vozila.
+            f="$(echo $p | tr / _)"
+            osmium tags-filter "$f.1.osm.pbf" w/highway=track,motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,road -o "$f.osm.pbf"
+            rm "$f.1.osm.pbf"
+            small+=("$f.osm.pbf")
+          done
+          python3 scripts/makadam.py "${small[@]}" > putevi.geojsonl
+          wc -l putevi.geojsonl; ls -l putevi.geojsonl
+          tippecanoe -q -f -o "$ID.pmtiles" -l makadam -y g -Z10 -z13 -P --coalesce --reorder --drop-densest-as-needed putevi.geojsonl
+          ls -l "$ID.pmtiles"
+          test "$(stat -c %s "$ID.pmtiles")" -lt 2000000000
+          gh release upload makadam "$ID.pmtiles" -R "$GITHUB_REPOSITORY" --clobber
