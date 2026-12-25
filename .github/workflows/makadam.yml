@@ -61,18 +61,18 @@ jobs:
           small=()
           for p in $SOURCES; do
             curl -sSfL --retry 8 --retry-all-errors --retry-delay 45 -o puno.osm.pbf "https://download.geofabrik.de/europe/$p-latest.osm.pbf"
-            osmium tags-filter puno.osm.pbf w/highway=track w/tracktype w/smoothness w/surface \
+            osmium tags-filter puno.osm.pbf w/highway=track,path,bridleway w/tracktype w/smoothness w/surface \
               -o "$(echo $p | tr / _).1.osm.pbf"
             rm puno.osm.pbf
             # Bez zgrada i trotoara: samo putevi za vozila.
             f="$(echo $p | tr / _)"
-            osmium tags-filter "$f.1.osm.pbf" w/highway=track,motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,road -o "$f.osm.pbf"
+            osmium tags-filter "$f.1.osm.pbf" w/highway=track,motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,road,path,bridleway -o "$f.osm.pbf"
             rm "$f.1.osm.pbf"
             small+=("$f.osm.pbf")
           done
           python3 scripts/makadam.py "${small[@]}" > putevi.geojsonl
           wc -l putevi.geojsonl; ls -l putevi.geojsonl
-          tippecanoe -q -f -o "$ID.pmtiles" -l makadam -y g -Z10 -z13 -P --coalesce --reorder --drop-densest-as-needed putevi.geojsonl
+          tippecanoe -q -f -o "$ID.pmtiles" -l makadam -y g -y k -Z10 -z13 -P --coalesce --reorder --drop-densest-as-needed putevi.geojsonl
           ls -l "$ID.pmtiles"
           test "$(stat -c %s "$ID.pmtiles")" -lt 2000000000
           gh release upload makadam "$ID.pmtiles" -R "$GITHUB_REPOSITORY" --clobber

@@ -1,4 +1,4 @@
-from makadam import grade
+from makadam import grade, kind
 
 
 def test(tags, want):
@@ -32,4 +32,15 @@ test({"highway": "track", "smoothness": "impassable"}, 6)
 test({"highway": "track"}, 0)
 test({"highway": "footway", "surface": "gravel"}, None)
 test({"highway": "service", "surface": "gravel"}, None)
+# Uske staze.
+test({"highway": "path"}, 0)
+test({"highway": "path", "mtb:scale": "2"}, 4)
+test({"highway": "path", "surface": "gravel"}, 2)
+for tags, want in (
+    ({"highway": "path"}, "p"), ({"highway": "track", "access": "no"}, "t"), ({"highway": "unclassified"}, "r"),
+    ({"highway": "path", "motor_vehicle": "no"}, None), ({"highway": "path", "access": "no", "motorcycle": "yes"}, "p"),
+    ({"highway": "path", "foot": "designated"}, None), ({"highway": "path", "sac_scale": "alpine_hiking"}, None),
+    ({"highway": "footway"}, None),
+):
+    assert kind(tags) == want, (tags, kind(tags), want)
 print("ok")
