@@ -1,0 +1,26 @@
+# Dodaje spisak delova već objavljenim kartama, bez njihovog menjanja.
+name: Otisci
+on:
+  push:
+    paths: ['.github/workflows/otisci.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  otisci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prostor i alat
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          (cd delovi && go test . && go build -o delovi .)
+          cd scripts && python3 test_zemlje.py
+      - name: Otisci
+        run: bash scripts/otisci.sh
+      - name: Katalog
+        if: ${{ !cancelled() }}
+        run: bash scripts/katalog.sh
