@@ -20,18 +20,23 @@ else
 fi
 
 info="{}"
+stamp=$(date -u +%Y%m%d%H)
 # Fajl veći od 1,9 GB se deli, jer je toliko najviše po fajlu u izdanju.
 add() {
   local kind="$1" file="$2" size
   size=$(stat -c %s "$file")
+  # Ime nosi datum, da se skidanje u toku ne pomeša sa novom verzijom.
+  dated="${file%%.*}-$stamp.${file#*.}"; mv "$file" "$dated"; file="$dated"
+  hash=$(sha256sum "$file" | cut -c1-16)
+  "$root/delovi/delovi" "$file" > "$root/out/$file.delovi" || return 1
   if [ "$size" -gt 1900000000 ]; then
     split -b 1900000000 -d "$file" "$file." && rm "$file"
     mv "$file".[0-9]* "$root/out/"
   else
     mv "$file" "$root/out/"
   fi
-  parts=$(cd "$root/out" && ls "$file"* | jq -R . | jq -sc .)
-  info=$(echo "$info" | jq -c --arg k "$kind" --argjson p "$parts" --argjson s "$size" '.[$k]={parts:$p,size:$s}')
+  parts=$(cd "$root/out" && ls "$file"* | grep -v delovi | jq -R . | jq -sc .)
+  info=$(echo "$info" | jq -c --arg k "$kind" --argjson p "$parts" --argjson s "$size" --arg h "$hash" --arg d "$file.delovi" '.[$k]={parts:$p,size:$s,id:$h,pieces:$d,cut:1900000000}')
 }
 
 echo "::group::karta"
@@ -73,6 +78,16 @@ echo "$info"
 tag="zemlja-$id"
 gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
   gh release create "$tag" -R "$GITHUB_REPOSITORY" --title "$name" --notes "OpenStreetMap podaci (ODbL), Protomaps."
-gh release upload "$tag" "$root"/out/* -R "$GITHUB_REPOSITORY" --clobber
+echo "{}" > pre.json
+gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "$id.json" -O pre.json --clobber 2>/dev/null || echo "{}" > pre.json
+# Spisak ide poslednji, kad su svi fajlovi već tu.
+ls "$root"/out/* | grep -v "\.json$" | xargs -d '\n' gh release upload "$tag" -R "$GITHUB_REPOSITORY" --clobber || exit 1
+# Vrsta koja sada nije uspela zadržava prethodnu verziju.
+jq -c -s '.[0] * .[1]' pre.json "$root/out/$id.json" > spoj.json && mv spoj.json "$root/out/$id.json"
+gh release upload "$tag" "$root/out/$id.json" -R "$GITHUB_REPOSITORY" --clobber || exit 1
+assets=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+python3 "$root/scripts/zemlje.py" stale "$assets" pre.json "$root/out/$id.json" | while read -r old; do
+  [ -z "$old" ] || gh release delete-asset "$tag" "$old" -R "$GITHUB_REPOSITORY" -y
+done
 # Nepotpuna zemlja se vidi kao neuspeh, ali ono što je napravljeno ostaje objavljeno.
 [ "$(echo "$info" | jq 'length')" = 3 ]

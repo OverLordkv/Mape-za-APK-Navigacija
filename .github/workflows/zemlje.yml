@@ -1,7 +1,8 @@
 name: Zemlje
 on:
-  push:
-    paths: ['.github/workflows/zemlje.yml']
+  # Nove karte jednom mesečno; aplikacija javlja da postoje i skida samo razlike.
+  schedule:
+    - cron: '17 2 4 * *'
   workflow_dispatch:
     inputs:
       only:
@@ -47,6 +48,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
           gh release download -R protomaps/go-pmtiles -p '*Linux_x86_64.tar.gz' -O pmtiles.tar.gz
           tar -xzf pmtiles.tar.gz pmtiles
+          (cd delovi && go test . && go build -o delovi .)
       - name: Napravi i objavi
         env:
           ID: ${{ matrix.id }}
@@ -62,13 +64,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Napravi katalog od svega objavljenog
-        run: |
-          mkdir info
-          for id in $(python3 scripts/zemlje.py matrix | jq -r '.[].id'); do
-            gh release download "zemlja-$id" -R "$GITHUB_REPOSITORY" -p "$id.json" -D info 2>/dev/null || true
-          done
-          ls info
-          python3 scripts/zemlje.py catalog "https://github.com/$GITHUB_REPOSITORY/releases/download/" info/*.json > katalog.json
-          gh release view katalog -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create katalog -R "$GITHUB_REPOSITORY" --title "Katalog" --notes "Spisak zemalja za aplikaciju."
-          gh release upload katalog katalog.json -R "$GITHUB_REPOSITORY" --clobber
+        run: bash scripts/katalog.sh

@@ -41,6 +41,13 @@ class Test(unittest.TestCase):
         self.assertEqual([base + "zemlja-srbija/a.00", base + "zemlja-srbija/a.01"],
                          catalog["countries"][0]["files"]["map"]["parts"])
 
+    def test_catalog_offers_differences_and_old_files_go_away(self):
+        f = {"parts": ["k-2.pmtiles"], "size": 5, "id": "ab", "pieces": "k-2.pmtiles.delovi", "cut": 9}
+        got = zemlje.catalog({"srbija": {"map": f, "routes": {"parts": ["r"], "size": 1}}}, "b/")["countries"][0]["files"]
+        self.assertEqual({"size": 5, "parts": ["b/zemlja-srbija/k-2.pmtiles"], "id": "ab", "pieces": "b/zemlja-srbija/k-2.pmtiles.delovi", "cut": 9}, got["map"])
+        self.assertEqual({"size", "parts"}, set(got["routes"]))
+        self.assertEqual(["k-0"], zemlje.stale(["k-0", "k-1", "k-2.pmtiles", "k-2.pmtiles.delovi", "srbija.json"], {"map": {"parts": ["k-1"]}}, {"map": f}))
+
 
 if __name__ == "__main__":
     unittest.main()

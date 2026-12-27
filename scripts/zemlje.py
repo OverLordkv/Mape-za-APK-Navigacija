@@ -84,14 +84,27 @@ def region(polys):
     return {"type": "MultiPolygon", "coordinates": shapes}
 
 
+def stale(assets, *infos):
+    """Fajlovi izdanja koji ne pripadaju ni novoj ni prethodnoj verziji; prethodna ostaje zbog skidanja u toku."""
+    keep = {n for info in infos for f in info.values() for n in [*f["parts"], f.get("pieces")]}
+    return [a for a in assets if a not in keep and not a.endswith(".json")]
+
+
 def catalog(infos, base):
     countries = []
     for c in COUNTRIES:
         info = infos.get(c["id"])
         if not info or "map" not in info:
             continue
-        files = {kind: {"size": f["size"], "parts": [f"{base}zemlja-{c['id']}/{p}" for p in f["parts"]]}
-                 for kind, f in info.items()}
+        at = f"{base}zemlja-{c['id']}/"
+        files = {}
+        for kind, f in info.items():
+            files[kind] = {"size": f["size"], "parts": [at + p for p in f["parts"]]}
+            if f.get("id"):
+                files[kind]["id"] = f["id"]
+            # Spisak delova, da aplikacija pri ažuriranju skine samo razlike.
+            if f.get("pieces"):
+                files[kind].update(pieces=at + f["pieces"], cut=f["cut"])
         countries.append({"id": c["id"], "name": c["name"], "group": c["group"], "files": files})
     return {"countries": countries}
 
@@ -104,6 +117,8 @@ if __name__ == "__main__":
                           for c in COUNTRIES if not only or c["id"] in only]))
     elif command == "region":
         print(json.dumps(region([open(p).read() for p in args[1:]])), file=open(args[0], "w"))
+    elif command == "stale":
+        print("\n".join(stale(args[0].split(), *[json.load(open(p)) for p in args[1:]])))
     elif command == "catalog":
         infos = {os.path.basename(p)[:-5]: json.load(open(p)) for p in args[1:]}
         print(json.dumps(catalog(infos, args[0]), ensure_ascii=False))
