@@ -41,7 +41,10 @@ POI = [
     ("parking", "Parking", "amenity", {"parking", "motorcycle_parking"}),
     ("water", "Voda za piće", "amenity", {"drinking_water"}),
     ("water", "Izvor", "natural", {"spring"}),
-    ("sight", "Znamenitost", "tourism", {"viewpoint", "attraction", "museum"}),
+    ("sight", "Vidikovac", "tourism", {"viewpoint"}),
+    ("sight", "Vodopad", "waterway", {"waterfall"}),
+    ("sight", "Pećina", "natural", {"cave_entrance"}),
+    ("sight", "Znamenitost", "tourism", {"attraction", "museum"}),
     ("sight", "Znamenitost", "historic", {"monastery", "monument", "castle", "fort", "ruins"}),
     ("police", "Policija", "amenity", {"police"}),
     ("camera", "Kamera", "highway", {"speed_camera"}),
@@ -73,7 +76,10 @@ class Collect(osmium.SimpleHandler):
                 if category == "parking" and tags.get("access") in ("private", "no"):
                     return
                 title = name or tags.get("brand") or tags.get("operator") or fallback
-                self.pois.append((category, latin(title), lat, lon))
+                title = latin(title)
+                if fallback in ("Vidikovac", "Vodopad", "Pećina") and fallback.lower()[:5] not in title.lower():
+                    title = f"{fallback} {title}"
+                self.pois.append((category, title, lat, lon))
                 return
 
     def node(self, n):
