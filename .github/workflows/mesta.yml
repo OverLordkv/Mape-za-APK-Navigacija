@@ -1,0 +1,66 @@
+# Mesta za planer na računaru, jednom mesečno za celu Evropu u jednom fajlu.
+name: Mesta
+on:
+  push:
+    paths: ['.github/workflows/mesta.yml', 'scripts/mesta.py']
+  schedule:
+    - cron: '43 1 2 * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  spisak:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd scripts && pip install --break-system-packages osmium && python3 test_mesta.py
+      - id: m
+        run: |
+          python3 - <<'P' >> "$GITHUB_OUTPUT"
+          import json, sys
+          sys.path.insert(0, "scripts")
+          from zemlje import COUNTRIES
+          paths = sorted({p for c in COUNTRIES for p in c["paths"]})
+          print("matrix=" + json.dumps(paths))
+          P
+  zemlja:
+    needs: spisak
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        path: ${{ fromJSON(needs.spisak.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install --break-system-packages osmium
+          sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+          curl -sSfL --retry 8 --retry-all-errors --retry-delay 45 -o a.osm.pbf "https://download.geofabrik.de/europe/${{ matrix.path }}-latest.osm.pbf"
+          osmium tags-filter a.osm.pbf $(python3 scripts/mesta.py filteri) -o b.osm.pbf
+          name=$(echo "${{ matrix.path }}" | tr / -)
+          python3 scripts/mesta.py izvuci b.osm.pbf "$name.tsv" && gzip -9 "$name.tsv" && ls -la "$name.tsv.gz"
+          echo "name=$name" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mesta-${{ env.name }}
+          path: ${{ env.name }}.tsv.gz
+          retention-days: 3
+  objavi:
+    # Zemlja koja nije uspela ne sme da nestane iz paketa, pa se tada ne objavljuje ništa.
+    needs: zemlja
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'mesta-*', path: d, merge-multiple: true }
+      - run: |
+          pip install --break-system-packages osmium
+          python3 scripts/mesta.py spoji out d/*.tsv.gz && cat out/mesta.json
+          gh release view mesta >/dev/null 2>&1 || gh release create mesta --latest=false --title "Mesta za planer" --notes "OpenStreetMap podaci (ODbL)."
+          gh release upload mesta out/mesta.zip --clobber && gh release upload mesta out/mesta.json --clobber
